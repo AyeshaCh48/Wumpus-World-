@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wumpus Logic - Cyberpunk Edition</title>
+    <style>
+        /* --- THEME SETTINGS --- */
+        body { 
+            background: #000; 
+            color: #ff4d4d; 
+            font-family: 'Courier New', Courier, monospace; 
+            margin: 0; 
+            display: flex; 
+            height: 100vh; 
+            overflow: hidden; 
+        }
+
+        /* --- STARTUP OVERLAY --- */
+        #setup-screen { 
+            position: fixed; 
+            inset: 0; 
+            background: rgba(26, 26, 26, 0.95); 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            z-index: 100; 
+        }
+        .panel { 
+            background: #111; 
+            border: 2px solid #ff4d4d; 
+            padding: 40px; 
+            border-radius: 10px; 
+            text-align: center; 
+            box-shadow: 0 0 20px #ff4d4d;
+        }
+        input { 
+            background: #000; 
+            color: #0f0; 
+            border: 1px solid #555; 
+            padding: 10px; 
+            width: 60px; 
+            margin: 10px; 
+            font-family: monospace;
+            font-size: 1.2rem;
+        }
+        button { 
+            background: #ff4d4d; 
+            color: white; 
+            border: none; 
+            padding: 12px 25px; 
+            cursor: pointer; 
+            font-weight: bold; 
+            margin-top: 20px;
+            text-transform: uppercase;
+            transition: 0.3s;
+        }
+        button:hover {
+            background: #fff;
+            color: #ff4d4d;
+        }
+
+        /* --- SIDEBAR --- */
+        #sidebar { 
+            width: 320px; 
+            border-right: 2px solid #ff4d4d; 
+            padding: 25px; 
+            background: #111; 
+            display: flex;
+            flex-direction: column;
+        }
+        .metric-box {
+            background: #000; 
+            padding: 15px; 
+            border: 1px solid #333; 
+            margin-bottom: 25px;
+        }
+        .percept-text { color: #0f0; font-weight: bold; }
+
+        /* --- MANUAL COLORS --- */
+        .legend-item { display: flex; align-items: center; margin: 10px 0; font-size: 0.9rem; }
+        .box { width: 15px; height: 15px; margin-right: 12px; border: 1px solid #fff; }
+        
+        .visited { background: #00ff00 !important; color: #000; } /* Green */
+        .unknown { background: #808080 !important; }            /* Gray */
+        .inferred { background: #053d05 !important; }           /* Dark Green */
+        .hazard { background: #ff0000 !important; }             /* Red */
+
+        /* --- GAME GRID --- */
+        #game-area { 
+            flex-grow: 1; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+        }
+        #grid { 
+            display: grid; 
+            gap: 6px; 
+            padding: 20px; 
+            background: #222; 
+            border: 2px solid #333;
+            border-radius: 5px; 
+        }
+        .cell { 
+            width: 65px; 
+            height: 65px; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            font-size: 28px; 
+            cursor: pointer; 
+            border: 1px solid #000; 
+            transition: all 0.2s; 
+        }
+        .agent { box-shadow: inset 0 0 15px #ff4d4d; border: 1px solid #ff4d4d !important; }
+        
+        #status { font-size: 2rem; margin-bottom: 20px; letter-spacing: 4px; }
+    </style>
+</head>
+<body>
+
+<div id="setup-screen">
+    <div class="panel">
+        <h1 style="margin-top:0">WUMPUS WORLD</h1>
+        <p>ENTER GRID CONFIGURATION:</p>
+        <div style="display: flex; align-items: center; justify-content: center;">
+            <input type="number" id="rows" value="5" min="2" max="10">
+            <span>X</span>
+            <input type="number" id="cols" value="5" min="2" max="10">
+        </div>
+        <button onclick="startGame()">Initialize Mission</button>
+    </div>
+</div>
+
+<div id="sidebar">
+    <h2 style="color: #ff4d4d; border-bottom: 1px solid #ff4d4d; padding-bottom: 10px;">DASHBOARD</h2>
+    
+    <div class="metric-box">
+        <p>ACTIVE PERCEPTS: <br><span id="percepts" class="percept-text">None</span></p>
+        <p>INFERENCE STEPS: <span id="steps" style="color: #fff;">0</span></p>
+    </div>
+
+    <h3 style="font-size: 1rem; color: #888;">COLOR LEGEND</h3>
+    <div class="legend-item"><div class="box" style="background:#00ff00"></div> Visited (Safe)</div>
+    <div class="legend-item"><div class="box" style="background:#808080"></div> Unknown</div>
+    <div class="legend-item"><div class="box" style="background:#053d05"></div> Inferred Safe</div>
+    <div class="legend-item"><div class="box" style="background:#ff0000"></div> Hazard (Dead)</div>
+
+    <div style="margin-top: auto;">
+        <button onclick="location.reload()" style="width: 100%; background: #444;">Exit to Setup</button>
+        <button onclick="startGame()" style="width: 100%;">Restart Episode</button>
+    </div>
+</div>
+
+<div id="game-area">
+    <h1 id="status">SCANNING...</h1>
+    <div id="grid"></div>
+</div>
+
+<script>
+let state = {};
+
+async function startGame() {
+    const rows = document.getElementById('rows').value;
+    const cols = document.getElementById('cols').value;
+    
+    try {
+        const res = await fetch('/api/start', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({rows: rows, cols: cols})
+        });
+        state = await res.json();
+        document.getElementById('setup-screen').style.display = 'none';
+        document.getElementById('status').innerText = "MISSION ACTIVE";
+        render();
+    } catch (err) {
+        console.error("Connection failed. Make sure app.py is running!", err);
+    }
+}
+
+async function moveAgent(r, c) {
+    if(state.game_over) return;
+    
+    // Check if the move is adjacent (Up, Down, Left, Right)
+    const dist = Math.abs(state.agent[0] - r) + Math.abs(state.agent[1] - c);
+    if(dist !== 1) return;
+
+    const res = await fetch('/api/move', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({target: [r, c]})
+    });
+    state = await res.json();
+    render();
+}
+
+function render() {
+    const gridElement = document.getElementById('grid');
+    gridElement.style.gridTemplateColumns = `repeat(${state.cols}, 65px)`;
+    gridElement.innerHTML = '';
+    
+    for(let r=0; r < state.rows; r++) {
+        for(let c=0; c < state.cols; c++) {
+            const cellDiv = document.createElement('div');
+            cellDiv.className = 'cell';
+            
+            // Determine logical status
+            const isVisited = state.visited.some(v => v[0] == r && v[1] == c);
+            const isSafe = state.safe.some(s => s[0] == r && s[1] == c);
+            const isAgent = state.agent[0] == r && state.agent[1] == c;
+            
+            // Apply Manual Colors
+            cellDiv.classList.add('unknown');
+            if(isVisited) cellDiv.classList.add('visited');
+            else if(isSafe) cellDiv.classList.add('inferred');
+            
+            if(isAgent) cellDiv.classList.add('agent');
+            
+            // If Game Over, reveal Hazards
+            if(state.game_over) {
+                const isPit = state.pits.some(p => p[0] == r && p[1] == c);
+                const isWumpus = state.wumpus && state.wumpus[0] == r && state.wumpus[1] == c;
+                
+                if(isPit || isWumpus) {
+                    cellDiv.classList.add('hazard');
+                    cellDiv.innerText = isPit ? '🕳️' : '👹';
+                }
+            }
+            
+            // Add Agent Emoji
+            if(isAgent) cellDiv.innerText = '🤖';
+            
+            // Handle Click
+            cellDiv.onclick = () => moveAgent(r, c);
+            gridElement.appendChild(cellDiv);
+        }
+    }
+    
+    // Update Stats
+    document.getElementById('percepts').innerText = state.percepts.join(', ') || 'Clean Air';
+    document.getElementById('steps').innerText = state.steps;
+    
+    if(state.game_over) {
+        document.getElementById('status').innerText = "MISSION TERMINATED";
+        document.getElementById('status').style.color = "#ff0000";
+    }
+}
+</script>
+</body>
+</html>
